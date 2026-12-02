@@ -9,15 +9,52 @@ import {
 const STORAGE_KEYS = {
   medicines: 'meditrack_medicines_v1',
   prescriptions: 'meditrack_prescriptions_v1',
-  user: 'meditrack_user_v1',
+  sessionLocal: 'meditrack_session_v1',
+  sessionTemp: 'meditrack_session_temp_v1',
+  registeredUsers: 'meditrack_registered_users_v1',
 };
 
-const DEFAULT_USER = {
-  name: 'Alex Morgan',
-  firstName: 'Alex',
-  email: 'alex.morgan@meditrack.demo',
-  isAuthenticated: true,
-};
+const SEEDED_DEMO_USERS = [
+  {
+    id: 'user-demo-1',
+    name: 'Alex Morgan',
+    email: 'alex.morgan@meditrack.demo',
+    mobile: '9876543210',
+    password: 'MediTrack@123',
+    createdAt: '2026-01-15T09:00:00.000Z',
+  },
+];
+
+function loadInitialUsers() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.registeredUsers);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {
+    // Fallback to seeded demo user
+  }
+  return SEEDED_DEMO_USERS;
+}
+
+function loadInitialSession() {
+  try {
+    const localSession = localStorage.getItem(STORAGE_KEYS.sessionLocal);
+    if (localSession) {
+      const parsed = JSON.parse(localSession);
+      if (parsed && parsed.isAuthenticated) return { ...parsed, rememberMe: true };
+    }
+    const tempSession = sessionStorage.getItem(STORAGE_KEYS.sessionTemp);
+    if (tempSession) {
+      const parsed = JSON.parse(tempSession);
+      if (parsed && parsed.isAuthenticated) return { ...parsed, rememberMe: false };
+    }
+  } catch {
+    // Ignore storage read issues
+  }
+  return null;
+}
 
 const MediTrackContext = createContext(null);
 
@@ -40,22 +77,15 @@ export function MediTrackProvider({ children }) {
     }
   });
 
-  const [user, setUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.user);
-      return saved ? JSON.parse(saved) : DEFAULT_USER;
-    } catch {
-      return DEFAULT_USER;
-    }
-  });
-
+  const [registeredUsers, setRegisteredUsers] = useState(loadInitialUsers);
+  const [user, setUser] = useState(loadInitialSession);
   const [toasts, setToasts] = useState([]);
 
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEYS.medicines, JSON.stringify(medicines));
     } catch {
-      // Ignore storage quota errors in demo mode
+      // Ignore storage quota errors
     }
   }, [medicines]);
 
@@ -63,17 +93,39 @@ export function MediTrackProvider({ children }) {
     try {
       localStorage.setItem(STORAGE_KEYS.prescriptions, JSON.stringify(prescriptions));
     } catch {
-      // Ignore storage quota errors in demo mode
+      // Ignore storage quota errors
     }
   }, [prescriptions]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
+      localStorage.setItem(
+        STORAGE_KEYS.registeredUsers,
+        JSON.stringify(registeredUsers)
+      );
     } catch {
-      // Ignore storage quota errors in demo mode
+      // Ignore storage quota errors
     }
-  }, [user]);
+  }, [registeredUsers]);
+
+  const persistSession = (sessionObj, rememberMe) => {
+    try {
+      if (!sessionObj) {
+        localStorage.removeItem(STORAGE_KEYS.sessionLocal);
+        sessionStorage.removeItem(STORAGE_KEYS.sessionTemp);
+        return;
+      }
+      if (rememberMe) {
+        localStorage.setItem(STORAGE_KEYS.sessionLocal, JSON.stringify(sessionObj));
+        sessionStorage.removeItem(STORAGE_KEYS.sessionTemp);
+      } else {
+        sessionStorage.setItem(STORAGE_KEYS.sessionTemp, JSON.stringify(sessionObj));
+        localStorage.removeItem(STORAGE_KEYS.sessionLocal);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   const addToast = (message, type = 'success') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -85,6 +137,112 @@ export function MediTrackProvider({ children }) {
 
   const dismissToast = (id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
+  };
+
+  const login = ({ email, password, rememberMe = true }) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    const matched = registeredUsers.find(
+      (u) => u.email.toLowerCase() === normalizedEmail
+    );
+
+    if (!matched || matched.password !== password) {
+      return {
+        ok: false,
+        error: 'Invalid email address or password. Please check your credentials and try again.',
+      };
+    }
+
+    const firstName = matched.name.trim().split(/\s+/)[0] || 'User';
+    const sessionUser = {
+      id: matched.id,
+      name: matched.name,
+      firstName,
+      email: matched.email,
+      mobile: matched.mobile,
+      isAuthenticated: true,
+      rememberMe,
+    };
+
+    setUser(sessionUser);
+    persistSession(sessionUser, rememberMe);
+    addToast(`Welcome back, ${firstName}!`, 'success');
+    return { ok: true, user: sessionUser };
+  };
+
+  const register = ({ name, email, mobile, password }) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    const exists = registeredUsers.some(
+      (u) => u.email.toLowerCase() === normalizedEmail
+    );
+
+    if (exists) {
+      return {
+        ok: false,
+        field: 'email',
+        error: 'An account with this email address already exists.',
+      };
+    }
+
+    const cleanName = name.trim().replace(/\s+/g, ' ');
+    const firstName = cleanName.split(' ')[0] || 'User';
+    const newUserRecord = {
+      id: `user-${Date.now()}`,
+      name: cleanName,
+      email: normalizedEmail,
+      mobile: mobile.trim(),
+      password,
+      createdAt: new Date().toISOString(),
+    };
+
+    setRegisteredUsers((prev) => [...prev, newUserRecord]);
+
+    const sessionUser = {
+      id: newUserRecord.id,
+      name: newUserRecord.name,
+      firstName,
+      email: newUserRecord.email,
+      mobile: newUserRecord.mobile,
+      isAuthenticated: true,
+      rememberMe: true,
+    };
+
+    setUser(sessionUser);
+    persistSession(sessionUser, true);
+    addToast(`Account created! Welcome to MediTrack, ${firstName}.`, 'success');
+    return { ok: true, user: sessionUser };
+  };
+
+  const checkRegisteredEmail = (email) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    return registeredUsers.some((u) => u.email.toLowerCase() === normalizedEmail);
+  };
+
+  const resetDemoPassword = (email, newPassword) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    const exists = registeredUsers.some(
+      (u) => u.email.toLowerCase() === normalizedEmail
+    );
+    if (!exists) {
+      return {
+        ok: false,
+        error: 'No registered MediTrack account was found for that email address.',
+      };
+    }
+    setRegisteredUsers((prev) =>
+      prev.map((u) =>
+        u.email.toLowerCase() === normalizedEmail
+          ? { ...u, password: newPassword }
+          : u
+      )
+    );
+    addToast('Demo password updated. You can now log in with your new password.', 'success');
+    return { ok: true };
+  };
+
+  const logout = () => {
+    setUser(null);
+    persistSession(null, false);
+    addToast('You have been logged out securely.', 'info');
   };
 
   const addMedicine = (medicineData) => {
@@ -155,18 +313,6 @@ export function MediTrackProvider({ children }) {
     addToast('Demo data restored to default sample dataset.', 'info');
   };
 
-  const loginDemo = (name, email) => {
-    const trimmedName = (name || 'Alex Morgan').trim();
-    const firstName = trimmedName.split(' ')[0] || 'Alex';
-    setUser({
-      name: trimmedName,
-      firstName,
-      email: (email || 'alex.morgan@meditrack.demo').trim(),
-      isAuthenticated: true,
-    });
-    addToast(`Signed in as ${trimmedName}.`, 'success');
-  };
-
   const stats = useMemo(() => {
     const totalMedicines = medicines.length;
     const todaysDoses = medicines.length;
@@ -206,8 +352,14 @@ export function MediTrackProvider({ children }) {
     medicines,
     prescriptions,
     user,
+    registeredUsers,
     stats,
     weeklyAdherence,
+    login,
+    register,
+    logout,
+    checkRegisteredEmail,
+    resetDemoPassword,
     addMedicine,
     updateMedicine,
     deleteMedicine,
@@ -215,7 +367,6 @@ export function MediTrackProvider({ children }) {
     addPrescription,
     deletePrescription,
     resetDemoData,
-    loginDemo,
     addToast,
   };
 

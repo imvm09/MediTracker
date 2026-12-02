@@ -1,12 +1,49 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, X, LogIn, ArrowRight, BellRing, ScanLine, LayoutDashboard } from 'lucide-react';
+import {
+  ArrowRight,
+  BellRing,
+  ChevronDown,
+  LayoutDashboard,
+  LogIn,
+  LogOut,
+  Menu,
+  ScanLine,
+  X,
+} from 'lucide-react';
 import { Logo } from './Logo';
+import { ConfirmDialog } from './ConfirmDialog';
+import { useMediTrack } from '../context/MediTrackContext';
 
-export function Navbar({ onOpenAuth }) {
+function getInitials(name = 'User') {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] || ''}${parts[parts.length - 1][0] || ''}`.toUpperCase();
+}
+
+export function Navbar() {
+  const { user, logout } = useMediTrack();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const profileRef = useRef(null);
   const location = useLocation();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (profileRef.current && !profileRef.current.contains(e.target)) {
+        setProfileOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    setProfileOpen(false);
+    setMobileOpen(false);
+  }, [location.pathname]);
 
   const handleSectionLink = (sectionId) => {
     setMobileOpen(false);
@@ -26,7 +63,17 @@ export function Navbar({ onOpenAuth }) {
     }, 100);
   };
 
-  const isAppRoute = ['/dashboard', '/reminders', '/scanner'].includes(location.pathname);
+  const handleConfirmLogout = () => {
+    setLogoutConfirmOpen(false);
+    setProfileOpen(false);
+    setMobileOpen(false);
+    logout();
+    navigate('/login', { replace: true });
+  };
+
+  const isAppRoute = ['/dashboard', '/reminders', '/scanner'].includes(
+    location.pathname
+  );
 
   const navLinkClass = (active) =>
     `text-sm font-medium transition-colors px-2.5 py-1.5 rounded-lg whitespace-nowrap ${
@@ -52,7 +99,10 @@ export function Navbar({ onOpenAuth }) {
           </Link>
 
           {/* Desktop Navigation */}
-          <nav className="hidden lg:flex items-center gap-4 xl:gap-6" aria-label="Main navigation">
+          <nav
+            className="hidden lg:flex items-center gap-4 xl:gap-6"
+            aria-label="Main navigation"
+          >
             <Link
               to="/"
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
@@ -74,39 +124,123 @@ export function Navbar({ onOpenAuth }) {
             >
               How It Works
             </button>
-            <Link
-              to="/dashboard"
-              className={navLinkClass(isAppRoute)}
-            >
+            <Link to="/dashboard" className={navLinkClass(isAppRoute)}>
               Dashboard
             </Link>
             <button
               type="button"
               onClick={() => handleSectionLink('about')}
-              className={navLinkClass(location.hash === '#about' || location.pathname === '/about')}
+              className={navLinkClass(
+                location.hash === '#about' || location.pathname === '/about'
+              )}
             >
               About
             </button>
           </nav>
 
-          {/* Desktop Actions */}
+          {/* Desktop Actions / Authenticated Profile Menu */}
           <div className="hidden lg:flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => onOpenAuth('login')}
-              className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold text-[#172B3A] hover:bg-slate-100 transition-colors whitespace-nowrap"
-            >
-              <LogIn className="h-4 w-4 text-[#087F8C]" />
-              Login
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenAuth('signup')}
-              className="btn-primary py-2 px-4 text-sm whitespace-nowrap"
-            >
-              Get Started
-              <ArrowRight className="h-4 w-4" />
-            </button>
+            {user?.isAuthenticated ? (
+              <div className="relative" ref={profileRef}>
+                <button
+                  type="button"
+                  onClick={() => setProfileOpen((prev) => !prev)}
+                  aria-expanded={profileOpen}
+                  aria-haspopup="menu"
+                  className="inline-flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white pl-2 pr-3 py-1.5 shadow-xs hover:border-[#087F8C]/40 transition-all"
+                >
+                  <span className="h-8 w-8 rounded-lg bg-[#087F8C] text-white text-xs font-bold flex items-center justify-center">
+                    {getInitials(user.name)}
+                  </span>
+                  <div className="text-left leading-tight">
+                    <p className="text-xs font-bold text-[#172B3A] max-w-[130px] truncate">
+                      {user.name}
+                    </p>
+                    <p className="text-[11px] text-[#4A6073] max-w-[130px] truncate">
+                      {user.email}
+                    </p>
+                  </div>
+                  <ChevronDown
+                    className={`h-4 w-4 text-[#4A6073] transition-transform ${
+                      profileOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {profileOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 mt-2 w-64 rounded-2xl bg-white border border-slate-200 shadow-float py-2 z-50 animate-page-enter"
+                  >
+                    <div className="px-4 py-2.5 border-b border-slate-100">
+                      <p className="text-xs font-bold text-[#172B3A] truncate">
+                        {user.name}
+                      </p>
+                      <p className="text-xs text-[#4A6073] truncate">{user.email}</p>
+                    </div>
+
+                    <div className="py-1">
+                      <Link
+                        to="/dashboard"
+                        onClick={() => setProfileOpen(false)}
+                        className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-[#172B3A] hover:bg-[#F8FAFC] hover:text-[#087F8C]"
+                      >
+                        <LayoutDashboard className="h-4 w-4 text-[#087F8C]" />
+                        Health Dashboard
+                      </Link>
+                      <Link
+                        to="/reminders"
+                        onClick={() => setProfileOpen(false)}
+                        className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-[#172B3A] hover:bg-[#F8FAFC] hover:text-[#087F8C]"
+                      >
+                        <BellRing className="h-4 w-4 text-[#087F8C]" />
+                        Smart Reminders
+                      </Link>
+                      <Link
+                        to="/scanner"
+                        onClick={() => setProfileOpen(false)}
+                        className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-[#172B3A] hover:bg-[#F8FAFC] hover:text-[#087F8C]"
+                      >
+                        <ScanLine className="h-4 w-4 text-[#087F8C]" />
+                        Prescription Scanner
+                      </Link>
+                    </div>
+
+                    <div className="pt-1 border-t border-slate-100">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setProfileOpen(false);
+                          setLogoutConfirmOpen(true);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors"
+                      >
+                        <LogOut className="h-4 w-4" />
+                        Logout
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                <Link
+                  to="/login"
+                  className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold text-[#172B3A] hover:bg-slate-100 transition-colors whitespace-nowrap"
+                >
+                  <LogIn className="h-4 w-4 text-[#087F8C]" />
+                  Login
+                </Link>
+                <Link
+                  to="/signup"
+                  className="btn-primary py-2 px-4 text-sm whitespace-nowrap"
+                >
+                  Get Started
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              </>
+            )}
           </div>
 
           {/* Mobile/Tablet Menu Button */}
@@ -187,30 +321,62 @@ export function Navbar({ onOpenAuth }) {
             </Link>
           </div>
 
-          <div className="pt-3 border-t border-slate-100 grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={() => {
-                setMobileOpen(false);
-                onOpenAuth('login');
-              }}
-              className="btn-outline w-full py-2"
-            >
-              Login
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMobileOpen(false);
-                onOpenAuth('signup');
-              }}
-              className="btn-primary w-full py-2"
-            >
-              Get Started
-            </button>
-          </div>
+          {user?.isAuthenticated ? (
+            <div className="pt-3 border-t border-slate-100 space-y-2.5">
+              <div className="flex items-center gap-3 rounded-xl bg-[#F8FAFC] border border-slate-200/80 px-3 py-2.5">
+                <span className="h-9 w-9 rounded-lg bg-[#087F8C] text-white text-xs font-bold flex items-center justify-center shrink-0">
+                  {getInitials(user.name)}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#172B3A] truncate">
+                    {user.name}
+                  </p>
+                  <p className="text-[11px] text-[#4A6073] truncate">{user.email}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  setLogoutConfirmOpen(true);
+                }}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-600 hover:bg-rose-100 transition-colors"
+              >
+                <LogOut className="h-4 w-4" />
+                Logout
+              </button>
+            </div>
+          ) : (
+            <div className="pt-3 border-t border-slate-100 grid grid-cols-2 gap-2.5">
+              <Link
+                to="/login"
+                onClick={() => setMobileOpen(false)}
+                className="btn-outline w-full py-2"
+              >
+                Login
+              </Link>
+              <Link
+                to="/signup"
+                onClick={() => setMobileOpen(false)}
+                className="btn-primary w-full py-2"
+              >
+                Get Started
+              </Link>
+            </div>
+          )}
         </div>
       )}
+
+      {/* Logout Confirmation Dialog */}
+      <ConfirmDialog
+        open={logoutConfirmOpen}
+        title="Confirm Logout"
+        description="Are you sure you want to log out?"
+        confirmLabel="Logout"
+        cancelLabel="Cancel"
+        onConfirm={handleConfirmLogout}
+        onCancel={() => setLogoutConfirmOpen(false)}
+      />
     </header>
   );
 }
